@@ -260,6 +260,12 @@ export default class MarketsPage extends BasePage {
       const qWidget = page.walletInfoTmpl.cloneNode(true) as PageElement
       bWidget.after(qWidget)
       const wgt = this.balanceWgt = new BalanceWidget(bWidget, qWidget)
+      // Relocate the per-asset balance widgets into the trade cards: the base
+      // asset (e.g. DCR) goes into the Sell card, the quote asset (e.g. BTC)
+      // into the Buy card. They keep self-managing their create-wallet button
+      // and available/locked/immature rows in their new home.
+      page.sellWalletSlot.appendChild(wgt.base.node)
+      page.buyWalletSlot.appendChild(wgt.quote.node)
       const baseIcons = wgt.base.stateIcons.icons
       const quoteIcons = wgt.quote.stateIcons.icons
       bind(wgt.base.tmpl.connect, 'click', () => { this.unlockWallet(this.market.base.id) })
@@ -276,6 +282,8 @@ export default class MarketsPage extends BasePage {
       bind(wgt.quote.tmpl.newWalletBttn, 'click', () => { this.showCreate(this.market.quote) })
       bind(wgt.base.tmpl.walletAddr, 'click', () => { this.showDeposit(this.market.base.id) })
       bind(wgt.quote.tmpl.walletAddr, 'click', () => { this.showDeposit(this.market.quote.id) })
+      bind(wgt.base.tmpl.availInline, 'click', () => { this.fillMaxLots(true) })
+      bind(wgt.quote.tmpl.availInline, 'click', () => { this.fillMaxLots(false) })
       this.depositAddrForm = new DepositAddress(page.deposit)
     }
 
@@ -445,6 +453,8 @@ export default class MarketsPage extends BasePage {
     bind(page.rateField, 'change', () => { this.rateFieldChanged() })
     bind(page.rateField, 'keyup', () => { this.previewQuoteAmt(true) })
 
+    this.setupSplitCards()
+
     // Market search input bindings.
     bind(page.marketSearchV1, ['change', 'keyup'], () => { this.filterMarkets() })
 
@@ -505,6 +515,7 @@ export default class MarketsPage extends BasePage {
     // Prepare the list of markets.
     for (const row of this.marketList.markets) {
       bind(row.node, 'click', () => {
+        closeMarketsList()
         // return early if the market is already set
         const { quoteid: quoteID, baseid: baseID, xc: { host } } = row.mkt
         if (this.market?.base?.id === baseID && this.market?.quote?.id === quoteID) return
@@ -512,9 +523,9 @@ export default class MarketsPage extends BasePage {
         this.setMarket(host, baseID, quoteID)
       })
     }
-    if (State.fetchLocal(State.leftMarketDockLK) !== '1') { // It is shown by default, hiding if necessary.
-      closeMarketsList()
-    }
+    // The market list is a dropdown now: always start closed; it opens from the
+    // market-pair selector in the header.
+    closeMarketsList()
 
     // Notification filters.
     app().registerNoteFeeder({
@@ -682,6 +693,9 @@ export default class MarketsPage extends BasePage {
       s.tmpl.baseSymbol.appendChild(Doc.symbolize(ba, true))
       s.tmpl.quoteSymbol.appendChild(Doc.symbolize(qa, true))
     }
+    // Order-book column-header units.
+    this.page.obPriceUnit.textContent = `(${this.market.quoteUnitInfo.conventional.unit})`
+    this.page.obAmtUnit.textContent = `(${this.market.baseUnitInfo.conventional.unit})`
   }
 
   /* setHighLow calculates the high and low rates over the last 24 hours. */
@@ -784,6 +798,164 @@ export default class MarketsPage extends BasePage {
     this.updateOrderBttnState()
   }
 
+  /*
+   * setupSplitCards wires the center Buy/Sell cards. The cards are only an input
+   * front-end: on submit they populate and drive the hidden #orderForm engine,
+   * so all validation, unit conversion and the verify dialog are reused.
+   */
+  setupSplitCards () {
+    const page = this.page
+    bind(page.buyPrice, ['change', 'keyup'], () => { this.updateSplitCardRow(false) })
+    bind(page.buyLotsInput, ['change', 'keyup'], () => { this.updateSplitCardRow(false) })
+    bind(page.sellPrice, ['change', 'keyup'], () => { this.updateSplitCardRow(true) })
+    bind(page.sellLotsInput, ['change', 'keyup'], () => { this.updateSplitCardRow(true) })
+    bind(page.buySubmit, 'click', () => { this.submitFromCard(false) })
+    bind(page.sellSubmit, 'click', () => { this.submitFromCard(true) })
+    bind(page.buySlider, 'input', () => { this.sliderChanged(false) })
+    bind(page.sellSlider, 'input', () => { this.sliderChanged(true) })
+  }
+
+  /* conventionalLotSize returns the lot size in conventional base units. */
+  conventionalLotSize (): number {
+    const mkt = this.market
+    if (!mkt) return 0
+    return mkt.cfg.lotsize / mkt.baseUnitInfo.conventional.conversionFactor
+  }
+
+  /* cardLots reads and sanitizes a card's whole-number lots input. */
+  cardLots (sell: boolean): number {
+    const input = sell ? this.page.sellLotsInput : this.page.buyLotsInput
+    const v = Math.floor(parseFloat(input.value || '0'))
+    return (isFinite(v) && v > 0) ? v : 0
+  }
+
+  /*
+   * cardMaxAmount returns a rough maximum order size in conventional base units
+   * for a card: the sell side is limited by the available base balance, the buy
+   * side by available quote balance divided by the entered price. This ignores
+   * fees, so it's a slider convenience only; the engine validates the real max
+   * on submit.
+   */
+  cardMaxAmount (sell: boolean): number {
+    const mkt = this.market
+    if (!mkt || !mkt.base || !mkt.quote) return 0
+    if (sell) {
+      const w = app().walletMap[mkt.base.id]
+      if (!w || !w.balance) return 0
+      return w.balance.available / mkt.baseUnitInfo.conventional.conversionFactor
+    }
+    const w = app().walletMap[mkt.quote.id]
+    const price = parseFloat(this.page.buyPrice.value || '0')
+    if (!w || !w.balance || !(price > 0)) return 0
+    const availQuote = w.balance.available / mkt.quoteUnitInfo.conventional.conversionFactor
+    return availQuote / price
+  }
+
+  /* cardMaxLots returns the rough max order size in whole lots for a card. */
+  cardMaxLots (sell: boolean): number {
+    const lot = this.conventionalLotSize()
+    if (lot <= 0) return 0
+    return Math.floor(this.cardMaxAmount(sell) / lot)
+  }
+
+  /* fillMaxLots fills a card's lots input with the balance-based maximum. */
+  fillMaxLots (sell: boolean) {
+    const input = sell ? this.page.sellLotsInput : this.page.buyLotsInput
+    const maxLots = this.cardMaxLots(sell)
+    input.value = maxLots > 0 ? String(maxLots) : ''
+    this.updateSplitCardRow(sell)
+  }
+
+  /* sliderChanged sets a card's lots to a fraction of its max. */
+  sliderChanged (sell: boolean) {
+    const page = this.page
+    const slider = sell ? page.sellSlider : page.buySlider
+    const input = sell ? page.sellLotsInput : page.buyLotsInput
+    const maxLots = this.cardMaxLots(sell)
+    const pct = parseFloat(slider.value || '0') / 100
+    const lots = Math.floor(maxLots * pct)
+    input.value = lots > 0 ? String(lots) : ''
+    this.updateSplitCardRow(sell)
+  }
+
+  /* updateSplitCardRow recomputes the derived amount, total and fiat for one card. */
+  updateSplitCardRow (sell: boolean) {
+    const page = this.page
+    const mkt = this.market
+    if (!mkt || !mkt.base || !mkt.quote) return
+    const lot = this.conventionalLotSize()
+    const price = parseFloat((sell ? page.sellPrice : page.buyPrice).value || '0')
+    const lots = this.cardLots(sell)
+    const amt = lots * lot;
+    (sell ? page.sellAmt : page.buyAmt).textContent = amt > 0 ? Doc.formatFourSigFigs(amt) : '0'
+    const total = (price > 0 && amt > 0) ? price * amt : 0;
+    (sell ? page.sellTotal : page.buyTotal).textContent = total > 0 ? Doc.formatFourSigFigs(total) : '0'
+    const fiatBox = sell ? page.sellFiatBox : page.buyFiatBox
+    const quoteFiat = app().fiatRatesMap[mkt.quote.id]
+    if (quoteFiat && total > 0) {
+      (sell ? page.sellFiat : page.buyFiat).textContent = Doc.formatFourSigFigs(total * quoteFiat)
+      Doc.show(fiatBox)
+    } else Doc.hide(fiatBox)
+    const slider = sell ? page.sellSlider : page.buySlider
+    const maxLots = this.cardMaxLots(sell)
+    slider.value = (maxLots > 0 && lots > 0) ? String(Math.min(100, Math.round((lots / maxLots) * 100))) : '0'
+  }
+
+  /*
+   * refreshSplitCards updates the static parts of the cards (units, lot hint,
+   * available balances, default price) for the current market.
+   */
+  refreshSplitCards () {
+    const page = this.page
+    const mkt = this.market
+    if (!mkt || !mkt.base || !mkt.quote) return
+    const baseUnit = mkt.baseUnitInfo.conventional.unit
+    const quoteUnit = mkt.quoteUnitInfo.conventional.unit
+    page.splitOrderCards.querySelectorAll('[data-base-ticker]').forEach((el) => { el.textContent = baseUnit })
+    page.splitOrderCards.querySelectorAll('[data-quote-ticker]').forEach((el) => { el.textContent = quoteUnit })
+    const lot = this.conventionalLotSize()
+    page.buyLotHint.textContent = Doc.formatFourSigFigs(lot)
+    page.sellLotHint.textContent = Doc.formatFourSigFigs(lot)
+    const book = this.book
+    let midMsg = 0
+    if (book) {
+      const bestBuy = book.buys && book.buys.length ? book.buys[0].msgRate : 0
+      const bestSell = book.sells && book.sells.length ? book.sells[0].msgRate : 0
+      if (bestBuy && bestSell) midMsg = (bestBuy + bestSell) / 2
+      else midMsg = bestBuy || bestSell
+    }
+    if (midMsg > 0) {
+      const px = Doc.formatFourSigFigs(midMsg / mkt.rateConversionFactor)
+      if (!page.buyPrice.value) page.buyPrice.value = px
+      if (!page.sellPrice.value) page.sellPrice.value = px
+    }
+    this.updateSplitCardRow(false)
+    this.updateSplitCardRow(true)
+  }
+
+  /*
+   * submitFromCard drives the hidden #orderForm engine from a card: it sets the
+   * side, copies price and amount into the real fields, fires the engine's own
+   * change handlers (which re-snap and convert), then steps to the verify dialog.
+   */
+  submitFromCard (sell: boolean) {
+    const page = this.page
+    const priceEl = sell ? page.sellPrice : page.buyPrice
+    const errEl = sell ? page.sellCardErr : page.buyCardErr
+    Doc.hide(page.buyCardErr, page.sellCardErr)
+    const price = parseFloat(priceEl.value || '0')
+    const lots = this.cardLots(sell)
+    if (!(price > 0)) { errEl.textContent = 'Enter a price'; Doc.show(errEl); return }
+    if (lots <= 0) { errEl.textContent = 'Enter lots'; Doc.show(errEl); return }
+    if (sell) this.setSell()
+    else this.setBuy()
+    page.rateField.value = priceEl.value
+    this.rateFieldChanged()
+    page.lotField.value = String(lots)
+    this.lotChanged()
+    this.stepSubmit()
+  }
+
   /* resolveOrderFormVisibility displays or hides the 'orderForm' based on
    * a set of conditions to be met.
    */
@@ -805,7 +977,15 @@ export default class MarketsPage extends BasePage {
       return true
     }
 
-    Doc.setVis(await showOrderForm(), page.orderForm, page.orderTypeBttns)
+    const formVisible = await showOrderForm()
+    Doc.setVis(formVisible, page.orderForm, page.orderTypeBttns)
+    // The cards container is always shown for a loaded market; each card hosts
+    // its own wallet/create-wallet widget. The trade inputs only appear once
+    // the order form would normally be available (both wallets present, etc.).
+    const marketReady = Boolean(this.market && this.market.base && this.market.quote)
+    Doc.setVis(marketReady, page.splitOrderCards)
+    Doc.setVis(formVisible, page.buyTradeInputs, page.sellTradeInputs)
+    if (marketReady) this.refreshSplitCards()
 
     if (this.market) {
       const { auth: { effectiveTier, pendingStrength } } = this.market.dex
@@ -820,7 +1000,7 @@ export default class MarketsPage extends BasePage {
     }
 
     Doc.setVis(this.mmRunning, page.mmRunning)
-    if (this.mmRunning) Doc.hide(page.orderForm, page.orderTypeBttns)
+    if (this.mmRunning) Doc.hide(page.orderForm, page.orderTypeBttns, page.splitOrderCards)
   }
 
   /* setLoaderMsgVisibility displays a message in case a dex asset is not
@@ -3432,7 +3612,7 @@ class BalanceWidget {
     // Just hide everything to start.
     Doc.hide(
       tmpl.newWalletRow, tmpl.expired, tmpl.unsupported, tmpl.connect, tmpl.spinner,
-      tmpl.walletState, tmpl.balanceRows, tmpl.walletAddr
+      tmpl.walletState, tmpl.balanceRows, tmpl.walletAddr, tmpl.availBox
     )
     tmpl.logo.src = Doc.logoPath(cfg.symbol)
     tmpl.addWalletSymbol.textContent = cfg.symbol.toUpperCase()
@@ -3482,9 +3662,14 @@ class BalanceWidget {
         side.parentBal = balTmpl.bal
       }
     }
-    addRow(intl.prep(intl.ID_AVAILABLE), bal.available, asset.unitInfo)
-    addRow(intl.prep(intl.ID_LOCKED), bal.locked + bal.contractlocked + bal.bondlocked, asset.unitInfo)
-    addRow(intl.prep(intl.ID_IMMATURE), bal.immature, asset.unitInfo)
+    Doc.show(tmpl.availBox)
+    tmpl.availInline.textContent = Doc.formatCoinValue(bal.available, asset.unitInfo)
+    // Fold locked + immature into one compact, muted line to keep the card short.
+    const lockedTotal = bal.locked + bal.contractlocked + bal.bondlocked
+    const balSub = document.createElement('div')
+    balSub.className = 'bal-sub grey fs13'
+    balSub.textContent = `${intl.prep(intl.ID_LOCKED)} ${Doc.formatCoinValue(lockedTotal, asset.unitInfo)} · ${intl.prep(intl.ID_IMMATURE)} ${Doc.formatCoinValue(bal.immature, asset.unitInfo)}`
+    tmpl.balanceRows.appendChild(balSub)
     if (asset.token) {
       const { wallet: { balance }, unitInfo, symbol } = app().assets[asset.token.parentID]
       const icon = document.createElement('img')
@@ -3567,6 +3752,7 @@ class OrderTableRowManager {
   msgRate: number
   epoch: boolean
   baseUnitInfo: UnitInfo
+  quoteUnitInfo: UnitInfo
 
   constructor (tableRow: HTMLElement, orderBin: MiniOrder[], baseUnitInfo: UnitInfo, quoteUnitInfo: UnitInfo, rateStep: number) {
     this.tableRow = tableRow
@@ -3576,6 +3762,7 @@ class OrderTableRowManager {
     this.msgRate = orderBin[0].msgRate
     this.epoch = !!orderBin[0].epoch
     this.baseUnitInfo = baseUnitInfo
+    this.quoteUnitInfo = quoteUnitInfo
     const rateText = Doc.formatRateFullPrecision(this.msgRate, baseUnitInfo, quoteUnitInfo, rateStep)
     Doc.setVis(this.isEpoch(), this.page.epoch)
     if (this.msgRate === 0) {
@@ -3596,6 +3783,13 @@ class OrderTableRowManager {
     const qty = orderBin.reduce((total, curr) => total + curr.qtyAtomic, 0)
     const numOrders = orderBin.length
     page.qty.innerText = Doc.formatFullPrecision(qty, this.baseUnitInfo)
+    if (page.total) {
+      if (this.msgRate === 0) page.total.innerText = ''
+      else {
+        const quoteQty = qty * this.msgRate / OrderUtil.RateEncodingFactor
+        page.total.innerText = Doc.formatFullPrecision(quoteQty, this.quoteUnitInfo)
+      }
+    }
     if (numOrders > 1) {
       page.numOrders.removeAttribute('hidden')
       page.numOrders.innerText = String(numOrders)

@@ -114,6 +114,19 @@
 
           {{- /* ORDER BOOK */ -}}
           <section class="d-flex flex-column orderbook">
+            {{- /* TITLE */ -}}
+            <div class="ob-title d-flex align-items-center border-bottom px-3 py-2">
+              <span class="flex-grow-1 fs16 demi">Order Book</span>
+              <span class="ico-settings fs14 grey pointer" data-tooltip="[[[Settings]]]"></span>
+            </div>
+
+            {{- /* COLUMN HEADERS */ -}}
+            <div class="ob-colhdr border-bottom px-2 py-1">
+              <span class="ob-c-price">[[[:title:price]]] <span id="obPriceUnit"></span></span>
+              <span class="ob-c-amt text-end">Amount <span id="obAmtUnit"></span></span>
+              <span class="ob-c-total text-end">Total</span>
+            </div>
+
             <div class="stylish-overflow hoveronly overflow-x-hidden flex-grow-1 ordertable-wrap reversible">
 
               {{- /* SELL ORDER LIST */ -}}
@@ -122,13 +135,10 @@
               </table>
             </div>
 
-            <div class="border-top border-bottom p-2 flex-center fs15">
-              <span class="flex-grow-1">Order Book</span>
-              <span class="flex-center">
-                <span id="obUp" class="ico-arrowup buycolor fs11"></span>
-                <span id="obDown" class="ico-arrowdown sellcolor fs11 d-hide"></span>
-                <span id="obPrice" class="buycolor ms-1"></span>
-              </span>
+            <div class="ob-spread border-top border-bottom px-3 py-2 d-flex align-items-center fs17">
+              <span id="obUp" class="ico-arrowup buycolor fs13"></span>
+              <span id="obDown" class="ico-arrowdown sellcolor fs13 d-hide"></span>
+              <span id="obPrice" class="buycolor ms-1 demi"></span>
             </div>
 
             <div class="stylish-overflow hoveronly overflow-x-hidden flex-grow-1 ordertable-wrap">
@@ -138,16 +148,15 @@
                 <tbody id="buyRows">
                   {{- /* This row is used by the app as a template. */ -}}
                   <tr id="orderRowTmpl" class="px-2 w-100">
-                    <td class="pe-2 w-100">
-                      <div class="d-flex justify-content-start align-items-center">
-                        <div data-tmpl="qty">-</div>
-                        <small class="numorders lh1 rounded3 text-center ms-2" data-tmpl="numOrders">-</small>
-                      </div>
-                    </td>
-                    <td class="text-end text-nowrap ps-2">
-                      <span class="text-end ico-check fs13 pe-1 d-hide" data-tmpl="epoch"></span>
+                    <td class="ob-c-price text-nowrap">
+                      <span class="ico-check fs13 pe-1 d-hide" data-tmpl="epoch"></span>
                       <span data-tmpl="rate">-</span>
                     </td>
+                    <td class="ob-c-amt text-end text-nowrap">
+                      <span data-tmpl="qty">-</span>
+                      <small class="numorders lh1 rounded3 text-center ms-1" data-tmpl="numOrders">-</small>
+                    </td>
+                    <td class="ob-c-total text-end text-nowrap grey" data-tmpl="total">-</td>
                   </tr>
                 </tbody>
               </table> {{- /* END BUY ORDER LIST */ -}}
@@ -157,7 +166,7 @@
           {{- /* CHARTS */ -}}
           <div class="d-flex flex-grow-1 position-relative w-100 w-lg-auto">
             <div class="fill-abs flex-stretch-column">
-              <section class="flex-grow-1 flex-stretch-column position-relative">
+              <section class="flex-grow-1 flex-stretch-column position-relative candle-section">
                 <div id="candlesChart" class="market-chart">
                   <div id="durBttnBox"><button class="candle-dur-bttn border rounded3" id="durBttnTemplate"></button></div>
                 </div>
@@ -177,7 +186,7 @@
                   </div>
                 </div>
               </section>
-              <section class="flex-grow-1 flex-stretch-column position-relative">
+              <section class="flex-grow-1 flex-stretch-column position-relative d-hide">
                 <div id="depthLegend" class="d-inline-flex p-1 align-items-center grey border-bottom border-start d-hide">
                   <span>
                     [[[price]]]: <span id="hoverPrice"></span>,
@@ -191,6 +200,63 @@
                   <div id="epochLine"><div class="epoch-line"></div> [[[epoch]]]</div>
                 </div>
               </section>
+              {{- /* SPLIT BUY/SELL CARDS (drive the hidden #orderForm engine) */ -}}
+              <div id="splitOrderCards" class="split-order-cards d-hide">
+                {{- /* BUY CARD (quote asset, e.g. BTC) */ -}}
+                <div class="trade-card buy-card">
+                  <div class="tc-wallet" id="buyWalletSlot"></div>
+                  <div class="tc-inputs d-hide" id="buyTradeInputs">
+                    <label class="tc-label" for="buyPrice">Price</label>
+                    <div class="tc-field">
+                      <input type="number" id="buyPrice" inputmode="decimal" autocomplete="off">
+                      <span class="tc-unit" data-quote-ticker></span>
+                    </div>
+                    <div class="tc-label-row">
+                      <label class="tc-label" for="buyLotsInput">Lots</label>
+                      <span class="tc-lots">= <span id="buyAmt">0</span> <span data-base-ticker></span></span>
+                    </div>
+                    <div class="tc-field">
+                      <input type="number" id="buyLotsInput" inputmode="numeric" step="1" min="0" autocomplete="off">
+                      <span class="tc-unit">lots</span>
+                    </div>
+                    <div class="tc-hint">1 lot = <span id="buyLotHint">0</span> <span data-base-ticker></span></div>
+                    <input type="range" id="buySlider" class="tc-slider" min="0" max="100" value="0" step="1">
+                    <div class="tc-foot">
+                      <div class="tc-foot-row"><span class="tc-muted">Total</span><span><span id="buyTotal">0</span> <span data-quote-ticker></span></span></div>
+                      <div class="tc-foot-row tc-muted d-hide" id="buyFiatBox"><span>≈ Fiat</span><span>$<span id="buyFiat">0</span></span></div>
+                    </div>
+                    <button type="button" id="buySubmit" class="tc-submit tc-buy">Buy <span data-base-ticker></span></button>
+                  </div>
+                  <div class="tc-err d-hide" id="buyCardErr"></div>
+                </div>
+                {{- /* SELL CARD (base asset, e.g. DCR) */ -}}
+                <div class="trade-card sell-card">
+                  <div class="tc-wallet" id="sellWalletSlot"></div>
+                  <div class="tc-inputs d-hide" id="sellTradeInputs">
+                    <label class="tc-label" for="sellPrice">Price</label>
+                    <div class="tc-field">
+                      <input type="number" id="sellPrice" inputmode="decimal" autocomplete="off">
+                      <span class="tc-unit" data-quote-ticker></span>
+                    </div>
+                    <div class="tc-label-row">
+                      <label class="tc-label" for="sellLotsInput">Lots</label>
+                      <span class="tc-lots">= <span id="sellAmt">0</span> <span data-base-ticker></span></span>
+                    </div>
+                    <div class="tc-field">
+                      <input type="number" id="sellLotsInput" inputmode="numeric" step="1" min="0" autocomplete="off">
+                      <span class="tc-unit">lots</span>
+                    </div>
+                    <div class="tc-hint">1 lot = <span id="sellLotHint">0</span> <span data-base-ticker></span></div>
+                    <input type="range" id="sellSlider" class="tc-slider" min="0" max="100" value="0" step="1">
+                    <div class="tc-foot">
+                      <div class="tc-foot-row"><span class="tc-muted">Total</span><span><span id="sellTotal">0</span> <span data-quote-ticker></span></span></div>
+                      <div class="tc-foot-row tc-muted d-hide" id="sellFiatBox"><span>≈ Fiat</span><span>$<span id="sellFiat">0</span></span></div>
+                    </div>
+                    <button type="button" id="sellSubmit" class="tc-submit tc-sell">Sell <span data-base-ticker></span></button>
+                  </div>
+                  <div class="tc-err d-hide" id="sellCardErr"></div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -417,6 +483,10 @@
                   <img data-tmpl="logo" class="micro-icon me-1">
                   <span data-tmpl="symbol"></span>
                   <div class="flex-grow-1"></div>
+                  <span data-tmpl="availBox" class="d-flex align-items-baseline me-2 d-hide" data-tooltip="Use max">
+                    <span class="fs12 grey me-1">available</span>
+                    <span data-tmpl="availInline" class="fs17 demi text-nowrap pointer avail-amt"></span>
+                  </span>
                   <div data-tmpl="walletState" class="fs12">{{template "walletIcons"}}</div>
                   <div data-tmpl="walletAddr" class="ico-qrcode fs12 p-2 pointer hoverbg"></div>
                   <span class="ico-expired fs16 ps-1" data-tmpl="expired" data-tooltip="[[[outdated_tooltip]]]"></span>

@@ -20,16 +20,44 @@ div[data-handler=markets] {
   .orderbook {
     min-width: 225px;
 
-    & > div:first-child { // buy orders
+    tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.1fr;
+      align-items: center;
+      column-gap: 4px;
+    }
+
+    td {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    // Explicit, layout-independent ordering: title, column headers, sells,
+    // spread, buys (top to bottom).
+    .ob-title { order: 1; }
+    .ob-colhdr { order: 2; }
+
+    & > .ordertable-wrap.reversible { // sells
       order: 3;
     }
 
-    & > div:nth-child(2) { // header
-      order: 1;
+    .ob-spread { order: 4; }
+
+    & > .ordertable-wrap:not(.reversible) { // buys
+      order: 5;
     }
 
-    & > div:last-child { // sell orders
-      order: 2;
+    .ob-colhdr {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.1fr;
+      column-gap: 4px;
+      color: rgb(255 255 255 / 40%);
+      font-size: 13px;
+    }
+
+    .ob-spread #obPrice {
+      font-size: 17px;
     }
   }
 
@@ -101,6 +129,249 @@ div[data-handler=markets] {
 
     .ico-disconnected {
       color: var(--text-warning);
+    }
+  }
+
+  .candle-section {
+    flex: 0 0 360px;
+  }
+
+  // The real order form stays in the DOM as the hidden submit engine, driven by the cards.
+  #orderForm {
+    display: none !important;
+  }
+
+  // The combined "create wallet to trade" header is replaced by per-card create buttons.
+  #noWallet {
+    display: none !important;
+  }
+
+  // The limit/market tabs belonged to the old order form; the cards are limit-only.
+  #orderTypeBttns {
+    display: none !important;
+  }
+
+  .split-order-cards {
+    flex: 1 1 auto;
+    display: flex;
+    gap: 14px;
+    padding: 16px 16px 4px;
+    min-height: 0;
+    align-items: flex-start;
+  }
+
+  .trade-card {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: #0d0e10;
+    border: 1px solid rgb(255 255 255 / 7%);
+    border-radius: 10px;
+    padding: 14px 16px 16px;
+
+    .tc-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tc-muted {
+      color: rgb(255 255 255 / 45%);
+    }
+
+    .tc-label {
+      font-size: 12px;
+      color: rgb(255 255 255 / 55%);
+      margin: 6px 0 4px;
+      display: block;
+    }
+
+    .tc-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-top: 8px;
+    }
+
+    .tc-lots {
+      font-size: 12px;
+      color: #2970ff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tc-field {
+      position: relative;
+      display: flex;
+      align-items: center;
+      background: #151719;
+      border: 1px solid rgb(255 255 255 / 8%);
+      border-radius: 7px;
+
+      input {
+        flex: 1 1 auto;
+        width: 100%;
+        min-width: 0;
+        background: transparent;
+        border: 0;
+        outline: 0;
+        color: #fff;
+        font-size: 15px;
+        padding: 9px 10px;
+        font-variant-numeric: tabular-nums;
+        -moz-appearance: textfield;
+
+        &::-webkit-outer-spin-button,
+        &::-webkit-inner-spin-button {
+          -webkit-appearance: none;
+          margin: 0;
+        }
+      }
+
+      .tc-unit {
+        padding-right: 10px;
+        font-size: 12px;
+        color: rgb(255 255 255 / 40%);
+        white-space: nowrap;
+      }
+    }
+
+    .tc-hint {
+      font-size: 11px;
+      color: rgb(255 255 255 / 35%);
+      margin-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tc-slider {
+      width: 100%;
+      margin: 12px 0 2px;
+      cursor: pointer;
+    }
+
+    .tc-slider-marks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: rgb(255 255 255 / 30%);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tc-foot {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgb(255 255 255 / 6%);
+    }
+
+    .tc-foot-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tc-submit {
+      margin-top: 14px;
+      width: 100%;
+      border: 0;
+      border-radius: 8px;
+      padding: 11px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #060606;
+      cursor: pointer;
+
+      &:hover {
+        filter: brightness(1.08);
+      }
+
+      &:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+        filter: none;
+      }
+    }
+
+    .tc-buy {
+      background: #2dd8a3;
+    }
+
+    .tc-sell {
+      background: #ff5470;
+    }
+
+    .tc-err {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #ff5470;
+      text-align: center;
+    }
+  }
+
+  .tc-wallet {
+    margin: -14px -16px 12px;
+
+    // The relocated balance widget node: drop its panel border/margin so it
+    // reads as a card header.
+    > div {
+      border-top: 0 !important;
+      margin-bottom: 0 !important;
+    }
+
+    [data-tmpl="newWalletRow"] {
+      padding: 14px 16px;
+    }
+
+    [data-tmpl="newWalletBttn"] {
+      width: 100%;
+      border: 1px solid rgb(255 255 255 / 15%);
+      border-radius: 8px;
+      padding: 10px;
+      color: #fff;
+      background: transparent;
+    }
+  }
+
+  .buy-card .tc-wallet [data-tmpl="newWalletBttn"]:hover {
+    border-color: #2dd8a3;
+    color: #2dd8a3;
+  }
+
+  .sell-card .tc-wallet [data-tmpl="newWalletBttn"]:hover {
+    border-color: #ff5470;
+    color: #ff5470;
+  }
+
+  .bal-sub {
+    margin-bottom: 8px;
+  }
+
+  .avail-amt:hover {
+    text-decoration: underline;
+  }
+
+  .buy-card .tc-field:focus-within {
+    border-color: rgb(45 216 163 / 55%);
+  }
+
+  .buy-card .tc-slider {
+    accent-color: #2dd8a3;
+  }
+
+  .sell-card .tc-field:focus-within {
+    border-color: rgb(255 84 112 / 55%);
+  }
+
+  .sell-card .tc-slider {
+    accent-color: #ff5470;
+  }
+
+  @media (width <= 900px) {
+    .split-order-cards {
+      flex-direction: column;
     }
   }
 
@@ -621,7 +892,8 @@ div[data-handler=markets] {
     }
 
     .ordertable-wrap {
-      height: calc(50% - 15px);
+      flex: 1 1 0;
+      min-height: 0;
       display: flex;
 
       &.reversible {
@@ -644,19 +916,7 @@ div[data-handler=markets] {
     }
 
     .orderbook {
-      width: auto;
-
-      & > div:first-child { // sell orders
-        order: 1;
-      }
-
-      & > div:nth-child(2) { // header
-        order: 2;
-      }
-
-      & > div:last-child { // buy orders
-        order: 3;
-      }
+      width: 520px;
     }
 
     .order-panel {
@@ -669,8 +929,21 @@ div[data-handler=markets] {
       }
     }
 
+    #leftMarketDock.default {
+      // Open the market list as a floating dropdown over the content instead of
+      // a persistent in-flow column.
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 320px;
+      z-index: 20;
+      box-shadow: 2px 0 18px rgb(0 0 0 / 55%);
+    }
+
+    // The market list opens from the header pair selector now; no edge reopener.
     #leftMarketDock.stashed + #marketReopener {
-      display: block;
+      display: none;
     }
   }
 
